@@ -15,6 +15,9 @@ from orders import (
     find_order_by_id,
     load_orders,
     save_orders,
+    validate_order_cancellation,
+    cancel_order,
+
 )
 from products import (
     display_products,
@@ -36,6 +39,7 @@ def show_menu():
     print("3. Utwórz zamówienie")
     print("4. Zmień status zamówienia")
     print("5. Raport zamówień")
+    print("6. Anuluj zamówienie")
     print("0. Zakończ")
     print("-" * 44)
 
@@ -213,6 +217,46 @@ def handle_status_change():
     save_orders(orders)
     print(f'Status zamówienia {order["id"]} zmieniono na {new_status}.\n')
 
+def handle_order_cancellation():
+    """Obsługa w menu wyboru anulowania"""
+    order_id = input("Podaj ID zamówienia do anulowania: ").strip()
+    if not is_valid_identifier(order_id, "ORD"):
+        print("ID zamówienia powinno mieć  format ORD-0001.\n")
+        return
+    orders = load_orders()
+    order = find_order_by_id(orders, order_id)
+
+    if order is None:
+        print(f"Brak zamówienia o podanym ID '{order_id.upper()}'")
+        return
+    try:
+        
+        validate_order_cancellation(order)
+    except ValueError as error:
+        print(f"Błąd podczas anulowania: {error}\n")
+        return
+    print(f"\nZamówienie: '{order["id"]}', Status: '{order["status"]}'")
+    print(f"\nPłatność: '{order["payment_method"]}', Wartość: '{format_price(order['total'])}'")
+
+    confirmation = input("Czy na pewno anulować zamówienie? [t/n]").strip().lower()
+    if confirmation not in{"t","tak"}:
+        print(f"Anulowanie zamówienia: '{order_id}' zostało przerwane.")
+        return
+
+    try:
+        result = cancel_order(order)
+    except ValueError as error:
+        print(f"Błąd podczas anulowania: {error}/n")
+        return
+
+    save_orders(orders)
+    print(f"Zamówienie: '{result['order_id']}' zostało anulowane.")
+    if result["requires_manual_refund"]:
+        print(f"Zamówienie było opłacone przez: '{result["payment_method"]}.'")
+        print(f"Należy dokonać zwrotu środków.")
+    else:
+        print("Zamówienie z opcją 'płatność przy odbiorze'.")
+
 
 def handle_order_report():
     """Obsługuje wyświetlenie podsumowania zamówień."""
@@ -228,6 +272,7 @@ def main():
         "3": handle_order_creation,
         "4": handle_status_change,
         "5": handle_order_report,
+        "6": handle_order_cancellation,
     }
 
     while True:
