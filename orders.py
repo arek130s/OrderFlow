@@ -5,6 +5,8 @@ from products import format_price
 from storage import load_json, save_json
 from time_utils import get_current_datetime
 from validation import require_choice, validate_order_items
+"""importowanie nowych fukcji obslugujacych walidiacje czasu zmiany statusu"""
+from datetime import datetime, timedelta
 
 
 ORDERS_FILE = "orders.json"
@@ -19,7 +21,11 @@ KNOWN_ORDER_STATUSES = [
 MANAGEABLE_ORDER_STATUSES = ["NEW", "PAID", "PROCESSING", "SHIPPED", "DELIVERED"]
 PAYMENT_METHODS = ["CARD", "TRANSFER", "CASH_ON_DELIVERY"]
 DELIVERY_METHODS = ["COURIER", "PARCEL_LOCKER", "PICKUP_POINT", "STORE_PICKUP"]
-
+"""utworzenie noewj listy związanej z czasami, w którch dopuszczalna jest zmiana statusu i dodanie do niej pozycji"""
+CANCELLATION_TIME_LIMITS = {
+    "PROCESSING": timedelta(minutes=15),
+    "PAID": timedelta(minutes=30), 
+    }
 
 def load_orders():
     """Wczytuje wszystkie zamówienia."""
@@ -102,6 +108,40 @@ def change_order_status(order, new_status):
         raise ValueError("Statusu zamówienia anulowanego nie można zmienić.")
 
     order["status"] = normalized_status
+
+
+def validate_order_cancellation(order, current_time=None):
+    """Sprawdzanie czy zamówienie może zostać anulowane"""
+    status = order.get("status")
+    if status == "CANCELLED":
+       raise ValueError("Zamówienie było już anulowane!")
+    if status == "SHIPPED" or status == "DELIVERED":
+       raise ValueError(f"Zamówienie o statusie '{status}' nie może być anulowane!")
+    if status not in {"NEW", "PAID", "PROCESSING"}:
+       raise ValueError(f"Nieznany status!")
+    time_limit = CANCELLATION_TIME_LIMITS.get(status)  
+    if time_limit is not None:
+        try:
+            created_at = datetime.fromisoformat(order["created_at"])  
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Błędny format daty zamówienia!")
+        now = current_time if current_time is not None else get_current_datetime()
+        if now - created_at > time_limit:
+            minutes = int(time_limit.total_seconds() //60)
+            raise ValueError(f"Przekroczono dozwolony czas anulowania zamówienia dla statusu '{status}'!")
+
+
+def cancel_order(order, current_time=None):
+    """Anulowanie zamówienia po weryfikacji"""
+    validate_order_cancellation(order, current_time=current_time)
+    order["status"] = "CANCELLED"
+    requires_manual_refund = order.get("payment_method") in {"CARD", "TRANSFER"}
+    return {
+        "order_id": order["id"],
+        "status": order["status"],
+        "payment_method": order.get("payment_method"),
+        "requires_manual_refund": requires_manual_refund,
+    }    
 
 
 def sort_orders_by_date(orders, descending=True):
